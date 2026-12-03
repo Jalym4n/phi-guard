@@ -107,6 +107,7 @@ exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedE
 
 [tool.ruff.lint.per-file-ignores]
 "eval/*" = ["E501"]
+"deploy/*" = ["E501"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's dependency-injection idiom.
