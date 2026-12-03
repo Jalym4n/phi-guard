@@ -40,6 +40,15 @@ studio = [
     "cryptography>=43",
     "platformdirs>=4",
 ]
+# Network sentry: DNS-based control of AI sites and APIs for the whole network.
+sentry = [
+    "dnslib>=0.9.24",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "pydantic>=2.7",
+    "python-multipart>=0.0.9",
+    "cryptography>=43",
+]
 eval = ["faker>=26", "matplotlib>=3.8", "python-docx>=1.1", "pypdf>=4.3", "pillow>=10.1", "pypdfium2>=4.30"]
 dev = [
     "pytest>=8",
@@ -54,12 +63,13 @@ dev = [
 [project.scripts]
 phi-guard = "phi_guard.cli:main"
 phi-guard-studio = "phi_guard_studio.launcher:main"
+phi-guard-sentry = "phi_guard_sentry.cli:main"
 
 [tool.hatch.version]
 path = "src/phi_guard/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/phi_guard", "src/phi_guard_studio"]
+packages = ["src/phi_guard", "src/phi_guard_studio", "src/phi_guard_sentry"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -79,15 +89,15 @@ ignore = ["RUF001", "RUF002", "RUF003", "SIM905", "SIM108"]
 python_version = "3.10"
 mypy_path = "src"
 strict = true
-files = ["src/phi_guard", "src/phi_guard_studio"]
+files = ["src/phi_guard", "src/phi_guard_studio", "src/phi_guard_sentry"]
 warn_unused_ignores = false
 
 [[tool.mypy.overrides]]
-module = ["docx.*", "pypdf.*", "pypdfium2.*", "PIL.*", "spacy.*", "keyring.*", "presidio_analyzer.*", "faker.*", "matplotlib.*", "reportlab.*"]
+module = ["docx.*", "pypdf.*", "pypdfium2.*", "PIL.*", "spacy.*", "keyring.*", "presidio_analyzer.*", "faker.*", "matplotlib.*", "reportlab.*", "dnslib.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
-source = ["phi_guard", "phi_guard_studio"]
+source = ["phi_guard", "phi_guard_studio", "phi_guard_sentry"]
 
 [tool.coverage.report]
 fail_under = 90

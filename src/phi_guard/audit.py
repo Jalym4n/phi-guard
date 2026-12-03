@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-__all__ = ["GENESIS_HASH", "AuditLog"]
+__all__ = ["GENESIS_HASH", "AuditLog", "entry_hash"]
 
 GENESIS_HASH = "0" * 64
 
@@ -35,6 +35,10 @@ def _canonical(entry: dict[str, Any]) -> bytes:
 def _hash(entry: dict[str, Any]) -> str:
     body = {k: v for k, v in entry.items() if k != "hash"}
     return hashlib.sha256(_canonical(body)).hexdigest()
+
+
+#: Public name for the entry hash, for other writers that keep the same chain format.
+entry_hash = _hash
 
 
 class AuditLog:
