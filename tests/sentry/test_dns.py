@@ -256,3 +256,29 @@ def test_log_lines_are_chained(tmp_path, upstream):
     lines = [json.loads(x) for x in files[0].read_text().splitlines()]
     assert [x["seq"] for x in lines] == [1, 2] and lines[1]["prev_hash"] == lines[0]["hash"]
     assert all(v["ok"] for v in svc.events.verify())
+
+
+def test_missing_ipv6_is_skipped_but_nothing_at_all_fails(tmp_path, upstream, monkeypatch):
+    import errno as _errno
+
+    real = asyncio.base_events.BaseEventLoop.create_datagram_endpoint
+
+    async def fake(self, factory, local_addr=None, **kw):
+        if local_addr and ":" in local_addr[0]:
+            raise OSError(_errno.EAFNOSUPPORT, "Address family not supported by protocol")
+        return await real(self, factory, local_addr=local_addr, **kw)
+
+    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "create_datagram_endpoint", fake)
+
+    async def run(listen):
+        svc = make_service(tmp_path, upstream.port)
+        try:
+            await svc.start(listen)
+            return svc.listening
+        finally:
+            await svc.stop()
+
+    listening = asyncio.run(run([("127.0.0.1", 0), ("::", 0)]))
+    assert len(listening) == 1 and listening[0].startswith("127.0.0.1:")
+    with pytest.raises(OSError, match="could not listen"):
+        asyncio.run(run([("::", 0)]))

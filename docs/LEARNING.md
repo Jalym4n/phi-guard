@@ -240,6 +240,55 @@ The lesson: rules are precise and explainable but brittle, so the product puts a
 
 ---
 
+## 9b. Network-wide control with DNS (phi-guard Sentry, `src/phi_guard_sentry/`)
+
+**What DNS is.** Before a phone opens `chatgpt.com` it asks a DNS server "what is the address of this
+name?". Every network tells its devices which DNS server to ask, through DHCP (the same message that gives
+them an IP address). If that server is the sentry, the sentry sees every name every device is about to
+visit, without anything installed on the device. That is why it covers phones and tablets.
+
+**How a lookup is decided** (`policy.py`). Three layers, checked in order: the device's group rules, the
+global allow/block lists, then the built-in AI categories. Inside a layer the **most specific rule wins**,
+so `api.openai.com` (AI model APIs) can be allowed while `openai.com` (AI chat) is blocked. Matching walks
+the name from longest suffix to shortest in a dictionary (`domains.py`), so a decision costs a handful of
+dictionary lookups: about 200,000 decisions a second on one core. A device's group is the most specific
+network range that contains its address (a `/32` for one workstation beats the `/24` it sits in).
+
+**Answering a blocked lookup** (`dns_server.py`). The sentry answers `0.0.0.0` (or `::` for IPv6) with a
+60-second lifetime, so the app fails fast and a policy change applies within a minute. It adds an RFC 8914
+"Extended DNS Error 15: Blocked" note, which tools like `dig` display. Other record types (HTTPS, SVCB) get
+an empty answer so no service details leak.
+
+**CNAME cloaking.** A company can point `ai.example.com` at `api.openai.com` with an alias record (CNAME).
+The name looks innocent, so the sentry also checks every alias in the answer against the AI lists.
+
+**Why the firewall rules matter.** DNS filtering only works if devices use the sentry. Three side doors:
+a device asks another DNS server directly (port 53), uses DNS-over-TLS (port 853), or uses DNS-over-HTTPS
+(port 443, looks like web traffic). The generated rules let only the sentry use 53/853 outbound and block
+the well-known DoH servers' addresses. Browsers and phones also listen for signals: Firefox checks
+`use-application-dns.net` and Apple checks `mask.icloud.com`; answering NXDOMAIN tells them to use the
+network's DNS. What remains is a VPN or mobile data, which only device management can handle.
+
+**Not an open resolver.** A DNS server that answers anyone on the internet can be used to amplify attacks
+(a small spoofed question produces a big answer sent to a victim). The sentry answers only private address
+ranges by default, rate-limits each device, and never replies to a packet that is itself a response.
+
+**Privacy of the people being protected.** A DNS log is a browsing history. The sentry records only
+lookups that matched an AI rule, labels devices with a keyed hash (`device-3f9a1c0b2e`: the same device
+always gets the same label, but you need the secret key to link it back to an address), and deletes day
+files after 90 days. This is data minimisation applied to a security tool.
+
+**Why not decrypt HTTPS?** A "TLS-inspecting" proxy could block individual pages and show a friendly block
+page, but it means installing a certificate on every device and reading staff traffic, including banking
+and health portals. For a clinic, the privacy cost and the risk of running a decryption box outweigh the
+benefit, so the sentry works on names only and says so in its limitations.
+
+**Fitting into a hospital.** Large sites won't replace their DNS. The same policy can be exported as a
+Response Policy Zone (RPZ: a standard way for BIND and Infoblox to rewrite answers), Windows DNS policies,
+or a plain list that a firewall pulls on a schedule (Palo Alto calls it an External Dynamic List).
+
+---
+
 ## 10. Likely interview questions, with model answers
 
 **1. "Walk me through phi-guard in two minutes."**
@@ -314,6 +363,28 @@ standard faxes and 77% on bad faxes, mostly because one misread digit breaks a c
 confidence and the pages side by side, and the next step is scan-aware detection that tolerates one misread
 character, designed on dev data and measured on a fresh test split.
 
+**12. "Why block AI at the network instead of on each computer?"**
+Because phones and tablets are where a lot of shadow AI happens, and you can't install an agent on a
+personal phone. DNS is the one thing every device on the Wi-Fi must ask, and DHCP tells them to ask the
+sentry, so coverage is automatic. The trade-off is that DNS only sees names, not pages or content, and
+devices off the network (mobile data) or in a VPN are out of reach, so I pair it with device management
+and with an approved alternative so people aren't pushed onto their personal phones.
+
+**13. "How would someone get around Sentry, and what did you do about each?"**
+Ask another DNS server: firewall rules allow ports 53 and 853 outbound only from the sentry. Encrypted DNS
+in the browser: block well-known DoH servers by name and address, and answer the Firefox and Apple signal
+names with NXDOMAIN. A look-alike domain that aliases an AI API: check CNAMEs in answers. A brand-new AI
+service: the catalogue is dated and admins can add rules; Monitor mode shows what's in use. A VPN or
+mobile data: out of reach for any network control, so that's device management and policy, and I say so
+in the limitations rather than claim otherwise.
+
+**14. "Your sentry logs what staff look up. Isn't that surveillance?"**
+It's a fair concern, so I minimised it: only AI lookups are recorded, never ordinary browsing; devices are
+pseudonymous by default using a keyed HMAC, so the log shows repeat attempts without storing addresses;
+logs are deleted after 90 days; and staff get a page explaining the policy and a way to ask for access.
+The admin can switch to IP addresses when they need to find a specific machine, and that change is itself
+recorded in the admin audit log.
+
 ---
 
 ## 11. Quick glossary
@@ -331,3 +402,9 @@ character, designed on dev data and measured on a fresh test split.
 | STRIDE | Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege. |
 | scrypt | A slow, memory-hard function for turning passwords into keys. |
 | AES-GCM | Encryption that also detects tampering or a wrong key. |
+| DNS | The internet's phone book: turns names like `claude.ai` into addresses. |
+| DHCP | How a network gives each device its address and tells it which DNS server to use. |
+| DoH / DoT | DNS over HTTPS / DNS over TLS: encrypted DNS that can bypass the network's DNS server. |
+| RPZ | Response Policy Zone: a standard file that tells a DNS server which answers to rewrite or block. |
+| CNAME | An alias record: "this name is really that name". |
+| Open resolver | A DNS server that answers anyone on the internet; abusable for amplification attacks. |

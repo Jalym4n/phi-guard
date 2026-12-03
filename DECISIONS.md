@@ -197,3 +197,83 @@ name), and names are checked word by word. The black-box check uses the renderer
 and counts a detail hidden only if 98% of its ink is under a box. Re-reading the redacted scan with OCR was
 rejected as a metric: a detail the OCR misread (and so didn't box) tends to be misread again, so it looked
 hidden when a person could still read it.
+
+## phi-guard Sentry (network-wide AI control), v0.4
+
+The owner asked for "the sentry" as a **network** control that blocks AI sites and APIs for every device,
+including phones, rather than a per-computer tool. The portfolio spec's `fhir-sentry` (a FHIR API auditor) is
+a different project; the name was reused at the owner's request and fhir-sentry remains a possible separate
+project.
+
+**D46. DNS is the enforcement point.** It is the one service every device on a network uses, DHCP hands it out
+automatically (no agent, so personal phones are covered on the Wi-Fi), and it never needs to see content. The
+alternatives were rejected: an explicit web proxy needs per-device settings; a TLS-inspecting proxy needs a
+certificate on every device and decrypts staff traffic (privacy cost and a high-value target); SNI filtering
+on the router is defeated by Encrypted Client Hello and requires being inline. DNS filtering's bypasses are
+documented and narrowed by generated firewall rules (D51).
+
+**D47. Lives in the phi-guard repository as `phi_guard_sentry` with a `[sentry]` extra.** This session can only
+push to this repository and branch. It reuses phi-guard's hash-chain format and its redactor (D53), and can be
+split into its own repository later with `git subtree split`. The core `phi_guard` package stays
+dependency-free; Sentry adds `dnslib` (small, pure Python, no transitive dependencies) for DNS parsing instead of
+a hand-written parser.
+
+**D48. Three actions (block, watch, allow) per category, with explicit domain rules beating categories, and the
+most specific name winning.** This lets a clinic block AI chat but allow the API for its approved workstation
+only, or allow one site under a blocked brand, without ordering rules by hand. A rule in both the allow and
+block list of the same layer is a validation error rather than a silent precedence choice.
+
+**D49. Blocked names get `0.0.0.0` / `::` by default, with a 60-second TTL.** NXDOMAIN is available, but some
+apps retry NXDOMAIN aggressively or fall back to other resolvers; a null address fails fast. The short TTL makes
+policy changes effective within a minute. Signal names (Firefox canary, iCloud Private Relay) always get
+NXDOMAIN, because that is the answer their vendors document. A "blockpage" mode exists for plain HTTP, with the
+limitation stated (no TLS interception).
+
+**D50. Only AI lookups are logged, with pseudonymous devices by default.** A full DNS log is a browsing history
+of every employee; that is disproportionate for this purpose. Device labels are `HMAC-SHA256(secret, ip)`
+truncated to 40 bits: stable per device, not reversible without the key. Admins can choose IP addresses (to
+find a machine) or nothing. Day files are kept 90 days.
+
+**D51. Firewall rules are generated, never applied.** Router changes can take a site offline, so the sentry
+writes rules for nftables, iptables, MikroTik and step-by-step text for OPNsense/pfSense and UniFi, each headed
+"review before applying". DoH server addresses are a short curated list of the large public resolvers; it will
+never be complete, which is why the domain list and the browser signals are used as well.
+
+**D52. Server settings and policy are separate files.** What the sentry listens on and where it forwards
+(`sentry.json`) can only be changed on the machine; what it blocks (`policy.json`) is edited in the console.
+A stolen console session therefore cannot redirect the clinic's DNS to an attacker's server.
+
+**D53. Access-request reasons go through phi-guard before they are stored.** Staff asking for an AI tool are
+likely to describe the task ("summarise Mrs X's referral"). Masking the reason keeps the request queue free of
+patient details; the stored text shows `[PATIENT_NAME]`-style labels instead.
+
+**D54. The admin console is HTTPS by default with a generated self-signed certificate, and refuses plain HTTP
+off loopback.** A password typed on a clinic Wi-Fi must not cross it in clear text. Self-signed causes a browser
+warning; the docs explain replacing it with an internal CA certificate. One admin password (scrypt) was chosen
+over user accounts for a first version; the admin audit log records the address of each action.
+
+**D55. Exports for existing DNS and firewalls instead of trying to replace a hospital's DNS.** RPZ (BIND,
+Infoblox, PowerDNS), Windows DNS policies, Unbound, dnsmasq, adblock-style, regex, hosts and a plain feed for
+firewall external lists. Exports are built from the default policy; group exceptions are stated as not
+included. Allowed names under a blocked parent are exported as pass-through rules where the format allows it.
+The firewall feed uses a secret URL (an HMAC of the key and a rotation counter) because firewalls pull lists
+without logging in; it exposes only the block list.
+
+**D56. The catalogue is curated by hand, dated, and has no automatic updates.** Automatic list downloads would be
+an outbound call and a supply-chain risk (a poisoned list could block the EMR). Instead the catalogue is in
+code, reviewed with the rest of the code, tested against 73 everyday names that must never match, and dated so
+a stale copy is obvious. AI writing helpers default to Watch because blocking spelling tools without warning
+causes immediate complaints.
+
+**D57. Containers listen on port 53 as an unprivileged user.** The Docker image grants the Python binary only
+`cap_net_bind_service`; compose drops every other capability and mounts the file system read-only; host
+networking keeps real device addresses for groups and the log. The systemd unit uses
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` and systemd sandboxing. Running the image exposed one bug (no IPv6
+inside the container stopped the service); the sentry now skips an unavailable IPv6 listener with a warning but
+refuses to start with no listener at all.
+
+**D58. Performance is measured, not assumed.** `eval/sentry_bench.py` runs the real service on loopback with
+clients in separate processes (in-process clients competed for Python's lock and halved the numbers). About
+4,000 blocked and 6,000 cached lookups a second on one core is far above a clinic's peak, and the docs direct
+hospitals to the exports rather than one Python process.
+

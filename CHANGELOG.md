@@ -3,6 +3,27 @@
 All notable changes to this project are documented here. Format based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-03
+
+### Added
+- **phi-guard Sentry** (`pip install "phi-guard[sentry]"`, command `phi-guard-sentry`): network-wide control of AI
+  sites and APIs for every device on the network, phones included, through DNS.
+  - 154 AI services in 8 categories (chat, APIs, coding, note-takers, media, writing helpers, multi-model sites,
+    ways around the sentry), each set to block, watch or allow; wildcard rules for cloud regions.
+  - Network groups by address range with their own mode, categories and lists; most specific rule wins.
+  - DNS over UDP and TCP with an answer cache, DNS-over-TLS upstreams, CNAME-cloaking checks, Extended DNS
+    Errors, open-resolver refusal and per-device rate limits; signals that turn off Firefox DoH and iCloud
+    Private Relay on the network.
+  - Hash-chained decision log of AI lookups only, pseudonymous devices by default, 90-day retention.
+  - HTTPS admin console: overview, activity, policy, groups, site tester, access requests, deploy, integrity.
+  - Staff information page (no JavaScript): why AI is blocked, approved tools, check a site, ask for access;
+    request reasons are redacted with phi-guard.
+  - Exports: RPZ, Windows DNS, Unbound, dnsmasq, adblock, regex, hosts, firewall feeds (with a secret pull URL).
+  - Firewall rules for nftables, iptables, MikroTik, OPNsense/pfSense and UniFi.
+  - Docker image (unprivileged, read-only, port 53 via a single capability), compose file, systemd unit,
+    synthetic demo, benchmark (`eval/RESULTS_SENTRY.md`), guide (`docs/SENTRY.md`), CI container smoke test.
+- `phi_guard.audit.entry_hash`, so other writers can produce compatible hash chains.
+
 ## [0.3.0] - 2026-11-21
 
 ### Added

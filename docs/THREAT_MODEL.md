@@ -1,4 +1,4 @@
-# Threat model: phi-guard v0.2 and phi-guard Studio
+# Threat model: phi-guard, phi-guard Studio and phi-guard Sentry
 
 This document describes what phi-guard protects, who might attack it, how, and what stops them. It uses
 **STRIDE** (Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of
@@ -164,3 +164,34 @@ Patient details cross the computer's boundary **only** when the user copies or d
 3. Whole-log rewrite; mitigated by exporting or printing the log.
 4. Keychain fallback is obfuscation, not strong protection.
 5. Unsigned binaries.
+6. Sentry: DNS filtering can be bypassed with a VPN or mobile data; one shared admin account; the AI catalogue needs regular review.
+
+## 7. phi-guard Sentry (network service)
+
+Sentry is different from the rest of phi-guard: it listens on the network, serves many devices, and its
+admin console is reachable from other computers. Its assets are the **policy** (what is blocked), the
+**decision log** (which devices tried which AI services), the **admin password**, the **secret key**
+(device pseudonyms, feed token), and the **availability of DNS** for the whole site: if the sentry stops,
+nothing on the network can resolve names.
+
+| Threat (STRIDE) | Example | Control | Residual risk |
+|---|---|---|---|
+| Spoofing | Someone on the Wi-Fi signs in as admin | scrypt hash, 12-character minimum, 5 failures lock that address for 5 minutes, sessions expire after 8 h | One shared admin password; no individual accounts or MFA |
+| Spoofing | Attacker answers DNS for the sentry's upstream | DNS-over-TLS upstream with certificate and name check by default | Plain UDP upstreams can be chosen in config |
+| Tampering | Policy changed by a malicious page in the admin's browser | `SameSite=Strict` cookie, per-session CSRF header, strict CSP, no framing | A compromised admin computer can do anything the admin can |
+| Tampering | Log lines edited to hide use | Hash chain per day file and in the admin audit log; `verify-log` and the console's Integrity page | Whole-file rewrite with a rebuilt chain (anchor hashes elsewhere) |
+| Repudiation | "I never changed the policy" | Every login, failure, policy change (with a summary of what changed), export and request decision is in the admin audit log | Single shared account records the address, not the person |
+| Information disclosure | The log becomes a browsing history of staff | Only AI lookups are logged; pseudonymous device labels by default; 90-day retention | Choosing `ip` mode identifies devices, by design |
+| Information disclosure | A staff request mentions a patient | Reason and contact are redacted with phi-guard before saving | phi-guard misses some formats (see results) |
+| Information disclosure | Feed URL leaked | The feed only exposes the block list; the token can be rotated in one click | A leaked list reveals which AI services are blocked |
+| Information disclosure | Admin password sniffed | Console refuses plain HTTP unless bound to loopback; HSTS; self-signed certificate by default, internal CA recommended | Users may click through certificate warnings |
+| Denial of service | One device floods DNS | Per-device token-bucket rate limit (200/s, burst 600); UDP floods are dropped silently | A flood from many devices still loads one Python process |
+| Denial of service | Sentry used to attack others (reflection, open resolver) | Answers only private-range clients by default (REFUSED otherwise); never answers responses; blocked answers are tiny | Misconfigured `allowed_clients` |
+| Denial of service | The sentry box dies and the site loses DNS | Docs require a second sentry rather than a public fallback; systemd/Docker restart on failure | Single box sites lose name resolution until it restarts |
+| Denial of service | A bad policy blocks something essential | Validation lists every problem before saving; atomic save; Monitor mode to trial; 73 everyday names tested never to match | A custom block rule can still be too broad |
+| Elevation of privilege | Bug in packet parsing | Packets parsed by `dnslib` inside try/except; one bad packet is dropped; process runs as an unprivileged user with only `CAP_NET_BIND_SERVICE` (systemd sandbox or a read-only, capability-dropped container) | Bugs in Python or `dnslib` |
+| Bypass (policy evasion) | VPN, mobile data, hard-coded IPs, encrypted DNS | Firewall rules: only the sentry may use ports 53/853 outbound, known DoH servers blocked on 443; Firefox canary and iCloud Private Relay signals answered | VPNs and mobile data need device management; new DoH servers appear |
+| Bypass | Look-alike domain that proxies an AI API | CNAMEs in answers are checked against the AI lists | Proxies that do not use a CNAME (their own IP) are not caught |
+
+The sentry never decrypts traffic. That rules out page-level rules and a block page for HTTPS sites, but
+it means no certificate is installed on staff devices and no message content is ever seen.

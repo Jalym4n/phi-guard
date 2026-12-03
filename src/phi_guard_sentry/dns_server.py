@@ -14,6 +14,7 @@ For each lookup:
 from __future__ import annotations
 
 import asyncio
+import errno
 import ipaddress
 import logging
 import struct
@@ -205,12 +206,22 @@ class DNSService:
     async def start(self, listen: list[tuple[str, int]]) -> None:
         loop = asyncio.get_running_loop()
         for host, port in listen:
-            transport, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(self), local_addr=(host, port))
+            try:
+                transport, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(self), local_addr=(host, port))
+            except OSError as exc:
+                # A machine (or container) without IPv6 cannot open "[::]:53".  Carry on with the
+                # other addresses, but never start with none.
+                if ":" in host and exc.errno in (errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL):
+                    log.warning("IPv6 is not available here; not listening on [%s]:%d", host, port)
+                    continue
+                raise
             bound = transport.get_extra_info("sockname")
             tcp = await asyncio.start_server(self._tcp_client, host, bound[1])
             self._servers += [transport, tcp]
             shown = f"[{host}]" if ":" in host else host
             self.listening.append(f"{shown}:{bound[1]}")
+        if not self.listening:
+            raise OSError("The DNS service could not listen on any of the configured addresses.")
         log.info("DNS listening on %s", ", ".join(self.listening))
 
     async def stop(self) -> None:

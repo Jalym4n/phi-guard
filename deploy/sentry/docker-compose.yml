@@ -1,0 +1,28 @@
+# phi-guard Sentry for a clinic network.
+#   1. Set SENTRY_HOSTS to this machine's fixed LAN address (and a name if you have one).
+#   2. docker compose -f deploy/sentry/docker-compose.yml up -d --build
+#   3. docker compose -f deploy/sentry/docker-compose.yml logs sentry   (admin password, first start only)
+#   4. Open https://<address>:8443, then point the router's DHCP DNS setting at <address>.
+#
+# Host networking keeps each device's real address, which network groups and the log rely on.
+# On Ubuntu, free port 53 first: set DNSStubListener=no in /etc/systemd/resolved.conf and restart
+# systemd-resolved.
+services:
+  sentry:
+    build:
+      context: ../..
+      dockerfile: deploy/sentry/Dockerfile
+    image: phi-guard-sentry
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      SENTRY_HOSTS: "10.0.0.2,sentry.clinic.lan"
+      SENTRY_ORGANISATION: "Your clinic"
+    volumes:
+      - sentry-data:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/tmp]
+volumes:
+  sentry-data:

@@ -10,10 +10,11 @@
 
 ![phi-guard Studio: paste a note, find patient details, keep one, copy the safe version](docs/studio-demo.gif)
 
-phi-guard has two parts:
+phi-guard has three parts:
 
 * **phi-guard**, a dependency-free Python library and CLI that finds Canadian patient identifiers (OHIP, SIN, MRN, names, dates of birth, addresses and more), replaces them with reversible HMAC codes or permanent labels, screens documents for prompt injection, and keeps a tamper-evident activity log. It reads typed documents and **scanned PDFs and faxes** (offline OCR), and can produce a **redacted copy of the scan** with black boxes over the details.
 * **phi-guard Studio**, a local web app built on the library for nurses, clinic managers and physicians. It runs only on the user's own computer and never connects to the internet.
+* **phi-guard Sentry**, a network service that controls which AI sites and APIs **every device on the network** can reach, phones and tablets included, with nothing installed on the devices. It blocks, watches or allows AI services by category and by part of the network, keeps a tamper-evident record of AI lookups only, gives staff a page explaining why and which tools are approved, and exports the same policy to the DNS servers and firewalls a hospital already runs. See [docs/SENTRY.md](docs/SENTRY.md).
 
 All data in this repository, its tests, screenshots and benchmark is **synthetic**.
 
@@ -183,6 +184,26 @@ Each control has an automated test. Full STRIDE analysis: [docs/THREAT_MODEL.md]
 * axe-core: zero serious or critical WCAG 2.1 AA violations on every screen, light and dark.
 * CI: Python 3.10 to 3.13, UI and E2E, Docker smoke test, release builds on tags.
 
+## phi-guard Sentry (network-wide AI control)
+
+| Admin console | Staff page on a phone |
+|---|---|
+| ![Sentry console](docs/screenshots/sentry-overview.png) | ![Sentry staff page](docs/screenshots/sentry-portal-phone.png) |
+
+```bash
+pip install -e ".[sentry]"
+python deploy/sentry/demo.py /tmp/sentry-demo     # synthetic demo: https://127.0.0.1:8443, password demo-password-123
+dig @127.0.0.1 -p 5353 chatgpt.com                 # 0.0.0.0, EDE 15 "Blocked"
+```
+
+For a clinic it runs as the network's DNS server (Docker or systemd, deploy files in `deploy/sentry/`); DHCP
+hands it to every device and generated firewall rules close the side doors (other DNS servers, encrypted DNS).
+For a hospital it exports the policy as an RPZ zone (BIND, Infoblox), Windows DNS policies, Unbound, dnsmasq,
+AdGuard/Pi-hole lists or a firewall feed (Palo Alto, Fortinet). 154 AI services in 8 categories, per-network
+groups, CNAME-cloaking checks, open-resolver protection, an HTTPS admin console, and access requests whose
+reasons pass through phi-guard before they are stored. About 4,000 blocked lookups per second on one core
+([eval/RESULTS_SENTRY.md](eval/RESULTS_SENTRY.md)). Full guide, including phones and limits: [docs/SENTRY.md](docs/SENTRY.md).
+
 ## Limitations
 
 * Detection is rule-based plus optional NER. It misses formats it wasn't written for (see Results), French-language notes, and handwriting. Always review before sharing.
@@ -193,6 +214,7 @@ Each control has an automated test. Full STRIDE analysis: [docs/THREAT_MODEL.md]
 * Redacted PDFs are produced as text, and redacted .docx files simplify formatting inside changed paragraphs.
 * The benchmark is synthetic; it cannot stand in for evaluation on real clinical notes.
 * Desktop builds are not code-signed.
+* Sentry is DNS filtering: a VPN, mobile data or a brand-new AI domain gets past it, and AI built into allowed apps (Microsoft 365 Copilot, Gemini in Workspace) shares those apps' domains. Its AI catalogue is curated by hand and dated. It has not been run on a production network.
 
 ## Roadmap
 
@@ -205,7 +227,7 @@ Each control has an automated test. Full STRIDE analysis: [docs/THREAT_MODEL.md]
 
 ## Documentation
 
-[eval/RESULTS.md](eval/RESULTS.md) · [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · [docs/LEARNING.md](docs/LEARNING.md) · [DECISIONS.md](DECISIONS.md) · [CHANGELOG.md](CHANGELOG.md)
+[eval/RESULTS.md](eval/RESULTS.md) · [docs/SENTRY.md](docs/SENTRY.md) · [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · [docs/LEARNING.md](docs/LEARNING.md) · [DECISIONS.md](DECISIONS.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ## Disclaimer
 
