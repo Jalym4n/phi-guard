@@ -17,6 +17,7 @@ import asyncio
 import errno
 import ipaddress
 import logging
+import socket
 import struct
 import time
 from collections.abc import Callable
@@ -207,7 +208,8 @@ class DNSService:
         loop = asyncio.get_running_loop()
         for host, port in listen:
             try:
-                transport, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(self), local_addr=(host, port))
+                sock = _udp_socket(host, port)
+                transport, _ = await loop.create_datagram_endpoint(lambda: _UDPServer(self), sock=sock)
             except OSError as exc:
                 # A machine (or container) without IPv6 cannot open "[::]:53".  Carry on with the
                 # other addresses, but never start with none.
@@ -273,3 +275,23 @@ class _UDPServer(asyncio.DatagramProtocol):
             return
         if reply is not None and self.transport is not None:
             self.transport.sendto(reply, addr)
+
+
+def _udp_socket(host: str, port: int) -> socket.socket:
+    """Open a UDP socket bound to ``host:port``.
+
+    An IPv6 socket is made IPv6-only.  Linux otherwise lets "[::]:53" accept IPv4
+    too, which collides with the separate "0.0.0.0:53" listener ("address already
+    in use").  asyncio does this for TCP servers but not for UDP endpoints.
+    """
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_DGRAM)
+    try:
+        if family == socket.AF_INET6:
+            sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        sock.bind((host, port))
+        sock.setblocking(False)
+    except OSError:
+        sock.close()
+        raise
+    return sock

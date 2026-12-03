@@ -261,14 +261,16 @@ def test_log_lines_are_chained(tmp_path, upstream):
 def test_missing_ipv6_is_skipped_but_nothing_at_all_fails(tmp_path, upstream, monkeypatch):
     import errno as _errno
 
-    real = asyncio.base_events.BaseEventLoop.create_datagram_endpoint
+    from phi_guard_sentry import dns_server
 
-    async def fake(self, factory, local_addr=None, **kw):
-        if local_addr and ":" in local_addr[0]:
+    real = dns_server._udp_socket
+
+    def fake(host, port):
+        if ":" in host:
             raise OSError(_errno.EAFNOSUPPORT, "Address family not supported by protocol")
-        return await real(self, factory, local_addr=local_addr, **kw)
+        return real(host, port)
 
-    monkeypatch.setattr(asyncio.base_events.BaseEventLoop, "create_datagram_endpoint", fake)
+    monkeypatch.setattr(dns_server, "_udp_socket", fake)
 
     async def run(listen):
         svc = make_service(tmp_path, upstream.port)
@@ -282,3 +284,31 @@ def test_missing_ipv6_is_skipped_but_nothing_at_all_fails(tmp_path, upstream, mo
     assert len(listening) == 1 and listening[0].startswith("127.0.0.1:")
     with pytest.raises(OSError, match="could not listen"):
         asyncio.run(run([("::", 0)]))
+
+
+def _ipv6_available() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as s:
+            s.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not _ipv6_available(), reason="no IPv6 on this machine")
+def test_ipv4_and_ipv6_wildcards_share_a_port(tmp_path, upstream):
+    """The default listen list is 0.0.0.0:53 and [::]:53 on the same port.  Without
+    IPV6_V6ONLY on the UDP socket, Linux refuses the second with "address in use"."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    async def run():
+        svc = make_service(tmp_path, upstream.port)
+        try:
+            await svc.start([("0.0.0.0", port), ("::", port)])
+            return list(svc.listening)
+        finally:
+            await svc.stop()
+
+    assert asyncio.run(run()) == [f"0.0.0.0:{port}", f"[::]:{port}"]
